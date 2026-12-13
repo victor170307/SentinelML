@@ -1,0 +1,75 @@
+services:
+  log-collector:
+    build: ./infra/log-collector
+    container_name: sentinel_logs
+    environment:
+      - TZ=${TZ:-UTC}
+    volumes:
+      - ./data/raw_logs:/var/log/sentinel
+    networks:
+      lab_net:
+        ipv4_address: 172.28.0.10
+    restart: unless-stopped
+
+  web-target:
+    image: nginx:alpine
+    container_name: sentinel_web
+    depends_on:
+      - log-collector
+    environment:
+      - TZ=${TZ:-UTC}
+    volumes:
+      - ./infra/web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      lab_net:
+        ipv4_address: 172.28.0.20
+    restart: unless-stopped
+
+  ssh-target:
+    build: ./infra/ssh
+    container_name: sentinel_ssh
+    depends_on:
+      - log-collector
+    env_file:
+      - .env
+    networks:
+      lab_net:
+        ipv4_address: 172.28.0.30
+    restart: unless-stopped
+
+  attacker:
+    build: ./infra/attacker
+    container_name: sentinel_attacker
+    depends_on:
+      - web-target
+      - ssh-target
+    environment:
+      - TZ=${TZ:-UTC}
+    volumes:
+      - ./scripts/attacks:/workspace:ro
+    networks:
+      lab_net:
+        ipv4_address: 172.28.0.40
+
+  client:
+    image: alpine:3.20
+    container_name: sentinel_client
+    depends_on:
+      - web-target
+      - ssh-target
+    environment:
+      - TZ=${TZ:-UTC}
+    command: ["sleep", "infinity"]
+    volumes:
+      - ./scripts/normal_traffic:/workspace:ro
+    networks:
+      lab_net:
+        ipv4_address: 172.28.0.50
+
+networks:
+  lab_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
